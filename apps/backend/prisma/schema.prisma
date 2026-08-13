@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  CLIENT
+}
+
+enum ServerStatus {
+  STARTING
+  RUNNING
+  STOPPING
+  STOPPED
+  CRASHED
+}
+
+model User {
+  id           String     @id @default(cuid())
+  username     String     @unique
+  email        String     @unique
+  passwordHash String
+  role         Role       @default(CLIENT)
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  servers      Server[]
+  sessions     Session[]
+  auditLogs    AuditLog[]
+}
+
+model Server {
+  id                String       @id @default(cuid())
+  name              String
+  ownerId           String
+  owner             User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  runtime           String       // nodejs | python | custom
+  startupExecutable String
+  startupArguments  String       @default("[]")   // JSON: string[]
+  workingDirectory  String
+  environmentJson   String       @default("{}")   // JSON: Record<string,string>
+  secretKeys        String       @default("[]")   // JSON: string[] — keys whose values are masked
+
+  allocatedPort     Int?
+  memoryLimitMb     Int          @default(512)
+  cpuLimitPct       Int          @default(100)
+  diskLimitMb       Int          @default(2048)
+
+  status            ServerStatus @default(STOPPED)
+  pid               Int?
+  restartCount      Int          @default(0)
+
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  portAllocations   PortAllocation[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  targetType String?
+  targetId   String?
+  metadata   String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([targetType, targetId])
+}
+
+model PortAllocation {
+  id        String   @id @default(cuid())
+  serverId  String   @unique
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  host      String   @default("0.0.0.0")
+  port      Int      @unique
+  createdAt DateTime @default(now())
+}
